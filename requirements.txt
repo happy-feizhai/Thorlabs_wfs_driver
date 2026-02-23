@@ -1,0 +1,6 @@
+matplotlib
+pyyaml
+PySide6
+numpy
+git+https://github.com/pyqtgraph/pyqtgraph.git
+pytest
