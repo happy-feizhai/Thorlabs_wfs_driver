@@ -77,8 +77,8 @@ class Matplotlib3DWidget(QtWidgets.QWidget):
         self.ax = self.figure.add_subplot(111, projection='3d')
 
         # 初始化坐标网格
-        self.x_grid = np.linspace(-3.45, 3.45, 47)
-        self.y_grid = np.linspace(-2.55, 2.55, 35)
+        self.x_grid = np.linspace(-5.5, 5.5, 73)
+        self.y_grid = np.linspace(-5.5, 5.5, 73)
         self.X, self.Y = np.meshgrid(self.x_grid, self.y_grid)
 
         # 设置默认视图参数
@@ -90,47 +90,32 @@ class Matplotlib3DWidget(QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout()
         layout.addWidget(self.canvas)
         self.setLayout(layout)
+
     def plot_wavefront(self, z_data):
-        """绘制/更新三维表面图"""
-        # 清理前次绘图
         self.ax.clear()
-        # 创建表面图
+
+        rows, cols = z_data.shape
+        x_grid = np.linspace(-5.5, 5.5, cols)
+        y_grid = np.linspace(-5.5, 5.5, rows)
+        X, Y = np.meshgrid(x_grid, y_grid)
+
         surf = self.ax.plot_surface(
-            self.X,
-            self.Y,
-            z_data,
+            X, Y, z_data,
             cmap='magma',
             edgecolor='none',
-            rstride=1,  # 行采样步长（优化性能）
-            cstride=1,  # 列采样步长
-            alpha=1,  # 表面透明度
-            linewidth=0,  # 网格线宽
-            antialiased=True # 抗锯齿
-
+            rstride=1, cstride=1,
+            alpha=1, linewidth=0, antialiased=True
         )
-        if not self.color_bar:
-            self.color_bar = self.figure.colorbar(surf, ax=self.ax, shrink=0.5, aspect=10, label='Phase (μm)')
-        else:
-            self.color_bar.update_normal(surf)
 
-        # 设置坐标轴标签
-        self.ax.set_xlabel('X Spots', labelpad=10)
-        self.ax.set_ylabel('Y Spots', labelpad=10)
-        self.ax.set_zlabel('Phase (μm)', labelpad=10)
+        valid = np.isfinite(z_data)
+        if np.any(valid):
+            zmin = np.nanmin(z_data)
+            zmax = np.nanmax(z_data)
+            if np.isclose(zmin, zmax):
+                zmin -= 1e-3
+                zmax += 1e-3
+            self.ax.set_zlim(zmin, zmax)
 
-        # 设置坐标范围
-        self.ax.set_xlim(-3.6, 3.6)
-        self.ax.set_ylim(-2.7, 2.7)
-
-        self.ax.set_zlim(np.nanmin(z_data) - 0.1, np.nanmax(z_data) + 0.1)
-
-        # 优化网格显示
-        self.ax.xaxis.pane.fill = False
-        self.ax.yaxis.pane.fill = False
-        self.ax.zaxis.pane.fill = False
-        self.ax.grid(linestyle=':', linewidth=0.5)
-
-        # 重绘画布
         self.canvas.draw()
 
 
@@ -140,6 +125,7 @@ class Device_Wfs(WFS):
         self.__retry_exposure=False
         self.__update_spotfield=False
         self.__maxtry=20
+        self._rolling_avg_initialized = False
 
     def setMaxTry(self, maxtry):
         self.__maxtry=maxtry
@@ -178,8 +164,8 @@ class Device_Wfs(WFS):
         """Configure default WFS settings."""
         self._select_mla(0)
         self._configure_cam(0)
-        self.intensity_limit.value = 10
-        self.allow_auto_exposure = 1
+        self.intensity_limit.value = 50
+        self.allow_auto_exposure = Vi.int32(0)
         self._get_aoi()
         self._get_black_level_offset()
         self._get_exposure_time_range()
@@ -189,88 +175,152 @@ class Device_Wfs(WFS):
         self._get_trigger_delay_range()
         self._set_trigger_delay(self.trigger_delay_min.value)
         self._get_trigger_mode()
-        self._set_pupil(0, 0, 5.4, 5.4)
+        self._set_pupil(0, 0, 11,11)
         self._get_pupil()
         self._set_aoi(0, 0, 0, 0)
         self._get_aoi()
         self._set_master_gain(1)
-        self._set_black_level_offset(200)
+        self._set_black_level_offset(0)
         self._set_reference_plane(0)
         self._get_status()
         return self.device_status.value
 
-    def update(self):
-        """Update the WFS and calculate values and RoC."""
-        # if self.allow_auto_exposure.value == 1:
-        #     self._take_spotfield_image_auto_exposure()
-        # else:
-        #     self._take_spotfield_image()
-        i = 0
-        while i < self.__maxtry:
-            i+= 1
-            self.log_wfs.info("Tried: %d times"%i)
-            if self.allow_auto_exposure == 1:
-                self._take_spotfield_image_auto_exposure()
-            else:
-                self._take_spotfield_image()
-            status, value = self._get_status()
-            # if value & 0x00000002:
-            #     self.log_wfs.info("Power too high")
-            # elif value & 0x00000004:
-            #     self.log_wfs.info("Power too low")
-            # elif value & 0x00000008:
-            #     self.log_wfs.info("High ambient light")
-            # error and retry
-            if (value & 0x00000002 or value & 0x00000004 or value & 0x00000008) and self.__retry_exposure:
-                continue
-            else:
-                break
-
-        # self._get_status()
-        self._cut_image_noise_floor(30)
-        # self._get_spotfield_image()
-        if self.__update_spotfield:
-            # self._get_spotfield_image_copy()
-            status, buf_ref, rows, cols = self._get_spotfield_image()
-            if status != 0:
-                raise RuntimeError(f"_get_spotfield_image failed: {status}")
-
-            # 4) 解析成“真实像素缓冲”的 numpy 视图（零拷贝）
-            img = self._spotfield_numpy_view_from_ref(buf_ref, rows, cols)
-            self.latest_image_view = img
-        self._calc_spots_centroid_diameter_intensity()
-        self._get_spot_centroids()
-        self._calc_beam_centroid_diameter()
-        self._calc_spot_to_reference_deviations()
-        self._get_spot_deviations()
-        self._calc_wavefront()
-        self._calc_wavefront_statistics()
-        self._get_line_view()
-        self._zernike_lsf()
-        self._calc_fourier_optometric()
-        return self.roc_mm.value
-
-    # def update_single(self):
+    # def update(self):
     #     """Update the WFS and calculate values and RoC."""
-    #     if self.allow_auto_exposure.value == 1:
-    #         self._take_spotfield_image_auto_exposure()
-    #     else:
-    #         self._take_spotfield_image()
-    #     self._get_status()
-    #     self._cut_image_noise_floor()
-    #     # self._get_spotfield_image()
-    #     self._get_spotfield_image_copy()
+    #     # if self.allow_auto_exposure.value == 1:
+    #     #     self._take_spotfield_image_auto_exposure()
+    #     # else:
+    #     #     self._take_spotfield_image()
+    #     i = 0
+    #     while i < self.__maxtry:
+    #         i+= 1
+    #         self.log_wfs.info("Tried: %d times"%i)
+    #         if self.allow_auto_exposure.value == 1:
+    #             self._take_spotfield_image_auto_exposure()
+    #         else:
+    #             self._take_spotfield_image()
+    #         status, value = self._get_status()
+    #         # if value & 0x00000002:
+    #         #     self.log_wfs.info("Power too high")
+    #         # elif value & 0x00000004:
+    #         #     self.log_wfs.info("Power too low")
+    #         # elif value & 0x00000008:
+    #         #     self.log_wfs.info("High ambient light")
+    #         # error and retry
+    #         if (value & 0x00000002 or value & 0x00000004 or value & 0x00000008) and self.__retry_exposure:
+    #             continue
+    #         else:
+    #             break
+    #
+    #     # self._get_status()
+    #     self._cut_image_noise_floor(180)
+    #     if self.__update_spotfield:
+    #         status, buf_ref, rows, cols = self._get_spotfield_image()
+    #         if status != 0:
+    #             raise RuntimeError(f"_get_spotfield_image failed: {status}")
+    #
+    #         # 4) 解析成“真实像素缓冲”的 numpy 视图（零拷贝）
+    #         img = self._spotfield_numpy_view_from_ref(buf_ref, rows, cols)
+    #         self.latest_image_view = img
     #     self._calc_spots_centroid_diameter_intensity()
     #     self._get_spot_centroids()
     #     self._calc_beam_centroid_diameter()
     #     self._calc_spot_to_reference_deviations()
     #     self._get_spot_deviations()
-    #     self._calc_wavefront()
+    #     self._zernike_lsf()
+    #     self._calc_reconstructed_deviations()
+    #     self._calc_wavefront(wavefront_type = 1, limit_to_pupil = 1)
     #     self._calc_wavefront_statistics()
     #     self._get_line_view()
-    #     self._zernike_lsf()
+    #
     #     self._calc_fourier_optometric()
     #     return self.roc_mm.value
+
+    def update(self):
+        """按官方截图对齐的测量流程：
+        - 连续采图
+        - 3 roll rolling average
+        - Noise Cut = 180（或 self.intensity_limit.value）
+        - 先算 beam centroid，再用其更新 pupil center（直径10mm）
+        - 再做 deviations / zernike / wavefront / optometric
+        """
+        # ========= 1) 采图（带可选重试曝光） =========
+        i = 0
+        while i < self.__maxtry:
+            i += 1
+            self.log_wfs.info("Tried: %d times" % i)
+
+            if self.allow_auto_exposure.value == 1:
+                self._take_spotfield_image_auto_exposure()
+            else:
+                self._take_spotfield_image()
+
+            status, value = self._get_status()
+
+            # 仅在启用 retry_exposure 时，遇到功率过高/过低/环境光高时重试
+            if (value & 0x00000002 or value & 0x00000004 or value & 0x00000008) and self.__retry_exposure:
+                continue
+            break
+
+        # ========= 2) 官方 Image Averages = 3 roll =========
+        # 第一次调用时 rolling_reset=1，后续 rolling_reset=0
+        try:
+            if not getattr(self, "_rolling_avg_initialized", False):
+                self._average_image_rolling(average_count=3, rolling_reset=1)
+                self._rolling_avg_initialized = True
+            else:
+                self._average_image_rolling(average_count=3, rolling_reset=0)
+        except Exception as e:
+            # 某些模式/状态下平均可能失败，不阻断主流程，但记日志
+            self.log_wfs.warning(f"Rolling average skipped/failed: {e}")
+
+        # ========= 3) Noise Cut Level =========
+        # 官方截图是 180；如果你想走UI参数，就用 self.intensity_limit.value
+        self._cut_image_noise_floor(int(getattr(self.intensity_limit, "value", 180)))
+
+        # ========= 4) 如需更新 spotfield 图像（显示用） =========
+        if self.__update_spotfield:
+            status, buf_ref, rows, cols = self._get_spotfield_image()
+            if status != 0:
+                raise RuntimeError(f"_get_spotfield_image failed: {status}")
+            img = self._spotfield_numpy_view_from_ref(buf_ref, rows, cols)
+            self.latest_image_view = img
+
+        # ========= 5) 先算 spots / centroids =========
+        self._calc_spots_centroid_diameter_intensity()
+        self._get_spot_centroids()
+
+        # ========= 6) 先算 beam centroid（官方勾选 Use Beam Centroid） =========
+        self._calc_beam_centroid_diameter()
+
+        # 用 beam centroid 更新 pupil center，直径固定 10mm（对齐官方截图）
+        # pupil_diam_mm = 10.0
+        # cx = float(self.beam_centroid_x_mm.value)
+        # cy = float(self.beam_centroid_y_mm.value)
+        #
+        #
+        #
+        # self._set_pupil(cx, cy, pupil_diam_mm, pupil_diam_mm)
+        # self._get_pupil()
+
+        # ========= 7) deviations / zernike / wavefront =========
+        self._calc_spot_to_reference_deviations()
+        self._get_spot_deviations()
+
+        self._zernike_lsf()
+        self._calc_reconstructed_deviations()
+
+        # 官方截图当前看起来在 “Measured” 视图，先用 0 对齐
+        # 如果你要对齐官方的 Reconstructed 按钮显示，就改成 wavefront_type=1
+        self._calc_wavefront(wavefront_type=1, limit_to_pupil=1)
+
+        self._calc_wavefront_statistics()
+        self._get_line_view()
+
+        # ========= 8) Fourier / Optometric / RoC =========
+        self._calc_fourier_optometric(self.zernike_orders.value, fourier_orders=6)
+
+        return self.roc_mm.value
 
 
     def set_pupil(self, center_x, center_y, diameter_x, diameter_y):
@@ -278,13 +328,13 @@ class Device_Wfs(WFS):
         self._get_pupil()
 
     def set_auto_exposure(self):
-        if self.allow_auto_exposure == 0:
-            self.allow_auto_exposure = 1
+        if self.allow_auto_exposure.value == 0:
+            self.allow_auto_exposure.value = 1
         self._get_exposure_time()
 
     def set_exposure(self, time):
-        if self.allow_auto_exposure:
-            self.allow_auto_exposure = 0
+        if self.allow_auto_exposure.value == 1:
+            self.allow_auto_exposure.value = 0
         self._get_exposure_time_range()
         self._set_exposure_time(time)
         self._get_exposure_time()
@@ -544,8 +594,9 @@ class WFSApp(Ui_Form):
         self.line_view_plot.showGrid(x=True, y=True)
         self.line_view_plot.addLegend()
 
+
+
     def plot_wavefront(self):
-        # z = np.ctypeslib.as_array(self.wfs.array_wavefront)[:self.wfs.spots_y.value, :self.wfs.spots_x.value]
         z = np.ctypeslib.as_array(self.wfs.Wavefront())[:self.wfs.SpotsY(), :self.wfs.SpotsX()]
         self.wavefront_plot.plot_wavefront(z)
 

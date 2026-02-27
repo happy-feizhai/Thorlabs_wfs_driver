@@ -280,8 +280,8 @@ class WFS(object):
     WAVEFRONT_DIFF = 2
 
     # Max number of detectable spots
-    MAX_SPOTS_X = 75.1 # WFS30: 1936 * 5.86 / 150 = 75.6; WFS40: 2048 * 5.5 / 150 = 75.1
-    MAX_SPOTS_Y = 75.1  # WFS40: 2048 * 5.5 / 150 = 75.1
+    MAX_SPOTS_X = 80 # WFS30: 1936 * 5.86 / 150 = 75.6; WFS40: 2048 * 5.5 / 150 = 75.1
+    MAX_SPOTS_Y = 80 # WFS40: 2048 * 5.5 / 150 = 75.1
     # MAX_SPOTS_X = 47  # WFS20: 1440*5/150 - 1 = 47
     # MAX_SPOTS_Y = 35  # WFS20: 1080*5/150 - 1 = 35
 
@@ -341,6 +341,7 @@ class WFS(object):
         self.array_wavefront_yx = Vi.array_float(self.MAX_SPOTS_X, self.MAX_SPOTS_Y)
         self.array_zernike_orders_um = Vi.array_float((self.MAX_ZERNIKE_ORDERS + 1))
         self.array_zernike_reconstructed = Vi.array_uint8(self.MAX_ZERNIKE_MODES + 1)
+        self.array_zernike_reconstructed[:] = [1] * (self.MAX_ZERNIKE_MODES + 1)
         self.array_zernike_um = Vi.array_float(self.MAX_ZERNIKE_MODES + 1)
         self.average_count = Vi.int32(1)
         self.average_data_ready = Vi.int32(0)
@@ -372,9 +373,9 @@ class WFS(object):
         self.error_message = Vi.char(self.WFS_ERR_DESCR_BUFFER_SIZE)
         self.exposure_time_actual = Vi.real64(0)
         self.exposure_time_increment = Vi.real64(0.005)
-        self.exposure_time_max = Vi.real64(83.3479995727539)
-        self.exposure_time_min = Vi.real64(0.01)
-        self.exposure_time_set = Vi.real64(0.0793666666667)
+        self.exposure_time_max = Vi.real64(499.619)
+        self.exposure_time_min = Vi.real64(0.132)
+        self.exposure_time_set = Vi.real64(0.2)
         self.firmware_revision = Vi.char(self.WFS_BUFFER_SIZE)
         self.fit_error_mean = Vi.real64(0)
         self.fit_error_stdev = Vi.real64(0)
@@ -417,8 +418,8 @@ class WFS(object):
         self.pixel_format = Vi.int32(self.PIXEL_FORMAT_MONO8)
         self.pupil_center_x_mm = Vi.real64(0)
         self.pupil_center_y_mm = Vi.real64(0)
-        self.pupil_diameter_x_mm = Vi.real64(4.5)  # Max diameter without clipping edges
-        self.pupil_diameter_y_mm = Vi.real64(4.5)  # Max diameter without clipping edges
+        self.pupil_diameter_x_mm = Vi.real64(11)  # Max diameter without clipping edges
+        self.pupil_diameter_y_mm = Vi.real64(11)  # Max diameter without clipping edges
         self.reference_index = Vi.int32(0)
         self.reset_device = Vi.boolean(0)
         self.resource_name = Vi.rsrc(self.WFS_BUFFER_SIZE, b'USB::0x1313::0x0000::1')
@@ -452,7 +453,7 @@ class WFS(object):
         self.wavefront_weighted_rms = Vi.real64(0)
         self.wavelength = Vi.real64(532)
         self.zernike_orders = Vi.int32(10)  # 0=Auto, 2, 3, 4, 5, 6, 7, 8, 9, 10
-        self.zernike_modes = Vi.int32(15)
+        self.zernike_modes = Vi.int32(66)
         self.window_count_x = Vi.int32(0)
         self.window_count_y = Vi.int32(0)
         self.window_size_x = Vi.int32(0)

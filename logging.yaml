@@ -34,7 +34,7 @@ handlers:
 loggers:
     WFS:
         level: DEBUG
-        # level: INFO
+#        level: INFO
         # handlers: [console]
         handlers: [console, info_file_handler, error_file_handler]
         propagate: no

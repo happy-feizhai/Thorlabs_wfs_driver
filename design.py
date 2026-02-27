@@ -46,14 +46,14 @@ class Ui_Form(QWidget):
         self.label_pupil_diameter_y = QtWidgets.QLabel("diameter_y:")
         self.set_pupil_center_x.setRange(-5, 5)
         self.set_pupil_center_y.setRange(-5, 5)
-        self.set_pupil_diameter_x.setRange(0.1, 5.4)
-        self.set_pupil_diameter_y.setRange(0.1, 5.4)
+        self.set_pupil_diameter_x.setRange(0.1, 100)
+        self.set_pupil_diameter_y.setRange(0.1, 100)
         self.set_pupil_center_x.setStepType(QAbstractSpinBox.AdaptiveDecimalStepType)
         self.set_pupil_center_y.setStepType(QAbstractSpinBox.AdaptiveDecimalStepType)
         self.set_pupil_diameter_x.setStepType(QAbstractSpinBox.AdaptiveDecimalStepType)
         self.set_pupil_diameter_y.setStepType(QAbstractSpinBox.AdaptiveDecimalStepType)
-        self.set_pupil_diameter_x.setValue(5.4)
-        self.set_pupil_diameter_y.setValue(5.4)
+        self.set_pupil_diameter_x.setValue(12)
+        self.set_pupil_diameter_y.setValue(12)
 
 
         self.set_autoExposure_btn = QPushButton("auto exposure")
