@@ -284,6 +284,20 @@ class Device_Wfs(WFS):
             if status != 0:
                 raise RuntimeError(f"_get_spotfield_image failed: {status}")
             img = self._spotfield_numpy_view_from_ref(buf_ref, rows, cols)
+
+            #
+            # # 把中间 10% 区域设为黑色
+            # h, w = img.shape[:2]
+            # center_h = int(h * 0.1)
+            # center_w = int(w * 0.1)
+            #
+            # y1 = (h - center_h) // 2
+            # y2 = y1 + center_h
+            # x1 = (w - center_w) // 2
+            # x2 = x1 + center_w
+            #
+            # img[y1:y2, x1:x2] = 0
+
             self.latest_image_view = img
 
         # ========= 5) 先算 spots / centroids =========
