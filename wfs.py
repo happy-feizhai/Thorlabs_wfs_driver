@@ -4,14 +4,27 @@ import ctypes
 from ctypes.util import find_library
 import logging.config
 import os
+import re
+from pathlib import Path
 import numpy as np
 import yaml
 import sys
-from .vi import Vi
+if __package__:
+    from .vi import Vi
+else:
+    from vi import Vi
 
 __version__ = '0.5.0'
 __author__ = 'David Amrhein'
 __email__ = 'davea50@gmail.com'
+
+
+def model_family(model: str) -> str | None:
+    match = re.search(r'\bWFS[\s-]*(150|300|10|20|30|40)(?!\d)', model, re.I)
+    if match is None:
+        return None
+    series = match.group(1)
+    return 'WFS150' if series == '300' else f'WFS{series}'
 
 
 def setup_logging(path='logging.yaml', level=logging.INFO, env_key='LOG_CFG'):
@@ -24,13 +37,19 @@ def setup_logging(path='logging.yaml', level=logging.INFO, env_key='LOG_CFG'):
         level:
         env_key:
     """
-    path = path
     value = os.getenv(env_key, None)
     if value:
-        path = value
-    if os.path.exists(path):
-        with open(path, 'rt') as f:
-            config = yaml.load(f, Loader=yaml.FullLoader)
+        path = Path(value)
+    else:
+        path = Path(__file__).with_name(path)
+    if path.exists():
+        with path.open(encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+        for handler in config.get('handlers', {}).values():
+            if 'filename' in handler and not value:
+                filename = path.parent / handler['filename']
+                filename.parent.mkdir(parents=True, exist_ok=True)
+                handler['filename'] = str(filename)
         logging.config.dictConfig(config)
     else:
         logging.basicConfig(level=level)
@@ -224,8 +243,8 @@ class WFS(object):
     CAM_RES_WFS20_256_BIN2 = 8  # 256x256, binning 2x2
     CAM_RES_WFS20_180_BIN2 = 9  # 180x180, binning 2x2
     CAM_RES_WFS20_MAX_IDX = 9
-    CAM_MAX_PIX_X = 1440
-    CAM_MAX_PIX_Y = 1080
+    CAM_MAX_PIX_X = 2048
+    CAM_MAX_PIX_Y = 2048
 
     # pre-defined image sizes for WFS30 instruments
     CAM_RES_WFS30_1936 = 0  # 1936x1216
@@ -325,7 +344,7 @@ class WFS(object):
         self.array_deviations_y = Vi.array_float(self.MAX_SPOTS_X, self.MAX_SPOTS_Y)
         self.array_diameter_x = Vi.array_float(self.MAX_SPOTS_X, self.MAX_SPOTS_Y)
         self.array_diameter_y = Vi.array_float(self.MAX_SPOTS_X, self.MAX_SPOTS_Y)
-        self.array_image_buffer = Vi.array_uint8(self.CAM_MAX_PIX_X, self.CAM_MAX_PIX_Y)
+        self.array_image_buffer = Vi.array_uint8(2 * self.CAM_MAX_PIX_X, self.CAM_MAX_PIX_Y)
         self.array_image_buffer_ref = Vi.array_uint8(self.WFS_BUFFER_SIZE)
         self.array_intensity = Vi.array_float(self.MAX_SPOTS_X, self.MAX_SPOTS_Y)
         self.array_line_max = Vi.array_float(self.CAM_MAX_PIX_X)
@@ -340,8 +359,8 @@ class WFS(object):
         self.array_wavefront_xy = Vi.array_float(self.MAX_SPOTS_Y, self.MAX_SPOTS_X)
         self.array_wavefront_yx = Vi.array_float(self.MAX_SPOTS_X, self.MAX_SPOTS_Y)
         self.array_zernike_orders_um = Vi.array_float((self.MAX_ZERNIKE_ORDERS + 1))
-        self.array_zernike_reconstructed = Vi.array_uint8(self.MAX_ZERNIKE_MODES + 1)
-        self.array_zernike_reconstructed[:] = [1] * (self.MAX_ZERNIKE_MODES + 1)
+        self.array_zernike_reconstructed = (ctypes.c_int32 * (self.MAX_ZERNIKE_MODES + 1))()
+        self.array_zernike_reconstructed[1:] = [1] * self.MAX_ZERNIKE_MODES
         self.array_zernike_um = Vi.array_float(self.MAX_ZERNIKE_MODES + 1)
         self.average_count = Vi.int32(1)
         self.average_data_ready = Vi.int32(0)
@@ -492,7 +511,7 @@ class WFS(object):
                               3: (768, 768, 1),
                               4: (512, 512, 1),
                               5: (360, 360, 1),
-                              6: (968, 968, 2),
+                              6: (968, 608, 2),
                               7: (608, 608, 2),
                               8: (512, 512, 2),
                               9: (384, 384, 2),
@@ -629,7 +648,7 @@ class WFS(object):
                 device status of the Wavefront Sensor instrument.
                 Lower 24 bits are used.
         """
-        self.device_status = ctypes.c_ubyte(0)
+        self.device_status = Vi.int32(0)
         status = self.lib.WFS_GetStatus(self.instrument_handle,
                                         ctypes.byref(self.device_status))
         self.log_wfs.debug(f'Get Status: {self.instrument_handle.value}')
@@ -790,6 +809,9 @@ class WFS(object):
                 on the selected camera resolution and Microlens Array
                 in function _select_mla.
         """
+        cam_id = model_family(self.instrument_name_wfs.value.decode(errors='replace'))
+        if cam_id is None:
+            raise ValueError(f'Unsupported WFS camera: {self.instrument_name_wfs.value!r}')
         if cam_resolution_index is not None:
             try:
                 self.cam_resolution_index = Vi.int32(cam_resolution_index)
@@ -805,7 +827,9 @@ class WFS(object):
                                            self.cam_resolution_index,
                                            ctypes.byref(self.spots_x),
                                            ctypes.byref(self.spots_y))
-        cam_id = self.instrument_name_wfs.value.decode().split('-', 1)[0]  # Remove text after '-'
+        if status < 0:
+            self._error_message(status)
+            return status, self.spots_x.value, self.spots_y.value
         self.cam_resolution_x.value = self.cam_res_id[cam_id][self.cam_resolution_index.value][0]
         self.cam_resolution_y.value = self.cam_res_id[cam_id][self.cam_resolution_index.value][1]
         self.cam_resolution_factor.value = self.cam_res_id[cam_id][self.cam_resolution_index.value][2]
@@ -1931,8 +1955,6 @@ class WFS(object):
         bpp = 2 if pixfmt == self.PIXEL_FORMAT_MONO16 else 1
         n_pixels = rows * cols
 
-        ref_len = len(buf_ref) if hasattr(buf_ref, "__len__") else 0
-
         # buf_ref 里存的是“真实图像缓冲地址”
         ptr_size = ctypes.sizeof(ctypes.c_void_p)
         addr_bytes = bytes(buf_ref[:ptr_size])
@@ -2272,11 +2294,11 @@ class WFS(object):
         self.log_wfs.debug(f'Calc Beam Centroid Diameter: {self.instrument_handle.value}')
         self.log_wfs.info(f'Beam Centroid X (mm): {self.beam_centroid_x_mm.value:.4f}')
         self.log_wfs.info(f'Beam Centroid Y (mm): {self.beam_centroid_y_mm.value:.4f}')
-        self.log_wfs.info(f'Beam Diameter X (mm): {self.beam_diameter_y_mm.value:.4f}')
-        self.log_wfs.info(f'Beam Diameter Y (mm): {self.beam_diameter_x_mm.value:.4f}')
+        self.log_wfs.info(f'Beam Diameter X (mm): {self.beam_diameter_x_mm.value:.4f}')
+        self.log_wfs.info(f'Beam Diameter Y (mm): {self.beam_diameter_y_mm.value:.4f}')
         self._error_message(status)
         return (status, self.beam_centroid_x_mm.value, self.beam_centroid_y_mm.value,
-                self.beam_diameter_y_mm.value, self.beam_diameter_x_mm.value)
+                self.beam_diameter_x_mm.value, self.beam_diameter_y_mm.value)
 
     def _calc_spots_centroid_diameter_intensity(self, dynamic_noise_cut=None, calculate_diameters=None):
         """Calculate the spot centroids, diameters, and intensities.
@@ -2782,10 +2804,10 @@ class WFS(object):
                 self.zernike_orders = zernike_orders
         if array_zernike_reconstructed is not None:
             if isinstance(array_zernike_reconstructed, list):
-                self.array_zernike_reconstructed = Vi.array_uint8(self.MAX_ZERNIKE_MODES+1)
-                for i in range(len(array_zernike_reconstructed)):
-                    # Offset one because of we ignore the 0th index
-                    self.array_zernike_reconstructed[i+1] = array_zernike_reconstructed[i]
+                if len(array_zernike_reconstructed) > self.MAX_ZERNIKE_MODES:
+                    raise ValueError('Too many Zernike reconstruction flags')
+                self.array_zernike_reconstructed = (ctypes.c_int32 * (self.MAX_ZERNIKE_MODES + 1))()
+                self.array_zernike_reconstructed[1:1 + len(array_zernike_reconstructed)] = array_zernike_reconstructed
             else:
                 self.array_zernike_reconstructed = array_zernike_reconstructed
         if do_spherical_reference is not None:

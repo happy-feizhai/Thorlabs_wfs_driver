@@ -17,7 +17,8 @@ handlers:
         class: logging.handlers.RotatingFileHandler
         level: INFO
         formatter: simple
-        filename: info.log
+        filename: .logs/info.log
+        delay: true
         maxBytes: 1048576000 # 1000MB
         backupCount: 20
         encoding: utf8
@@ -26,15 +27,15 @@ handlers:
         class: logging.handlers.RotatingFileHandler
         level: ERROR
         formatter: simple
-        filename: errors.log
+        filename: .logs/errors.log
+        delay: true
         maxBytes: 1048576000 # 1000MB
         backupCount: 20
         encoding: utf8
 
 loggers:
     WFS:
-        level: DEBUG
-#        level: INFO
+        level: WARNING
         # handlers: [console]
         handlers: [console, info_file_handler, error_file_handler]
         propagate: no
