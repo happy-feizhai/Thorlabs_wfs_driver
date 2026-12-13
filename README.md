@@ -1,44 +1,37 @@
-# WavefrontSensor 0.3
+# WavefrontSensor
 
-Run `uv run --locked python main.py` from this directory, or
-`uv run --locked python -m wfs_driver.main` from the WavefrontSensor root.
-The toolbar displays the Thorlabs model after connection and shows the serial
-number on hover. The app opens the first available sensor.
+## Set up the Python environment
 
-## Live settings
+From the project root on 64-bit Windows, run `uv sync --locked`. uv creates
+`.venv` using Python 3.12 and installs the dependencies in `uv.lock`.
+It uses a local `.uv-cache` directory so the commands also work from restricted
+terminals.
 
-Edit a number and press Enter or leave the field to apply it. Checkboxes
-and menus apply when changed. The acquisition thread serializes settings
-changes with capture and reports errors in the status bar.
+To run from PyCharm, select `.venv\Scripts\python.exe` as the existing project
+interpreter and run `wfs_driver/main.py`.
 
-| Tab | Controls |
-| --- | --- |
-| Camera | MLA, image size, pixel format where supported, exposure and gain, black level offset, automatic or manual noise cut, hardware/software trigger and delay, block or rolling averages, exposure retry, high-speed options on supported cameras |
-| Pupil & AOI | Circular or elliptical pupil, manual centre and size or beam tracking, limit-to-pupil, full or custom AOI |
-| Wavefront | Internal or user reference, measured/reconstructed/difference, units and wavelength, mean tilt removal, planar or spherical user reference, reference load/save |
-| Zernike | Automatic or fixed fit order, Fourier order and per-mode reconstruction selection |
-| Options | Extra statistics, live graphics, line view row, instrument information and self-test |
+## Launch WavefrontSensor 0.3
 
-Select **Start Measurement** for continuous capture or **Single** for one
-measurement. **Pause Measurement** keeps the last results and graph visible.
-The numerical results are shown in the scrollable pane beside the graphs.
-Acquire a frame
-with the internal reference before creating a planar or spherical user
-reference. Use **Single** or leave the **Spotfield** view selected when you
-want a frame with exportable images. The raw image export uses the native
-dimensions and bit depth before manual noise cut, with the selected
-averaging applied.
-
-Settings profiles use JSON. The File menu exports numerical results,
-centroids and irradiance as CSV, images as PNG, and data arrays as NPZ.
-Thorlabs `.cfg` interchange, its proprietary measurement file format, and
-NI DataSocket streaming are outside this release.
-
-The feature list is based on the [bundled Thorlabs manual](../WFS20-5C-Manual.pdf),
-chapter 5. Device-specific acquisition, gain, trigger and calibration
-behaviour still requires verification with the physical sensor.
+From the project root:
 
 ```powershell
-# Run from the WavefrontSensor root
+uv run --locked python -m wfs_driver.main
+```
+
+In the GUI, select **Connect**. The toolbar shows the model reported by the sensor.
+Use **Settings** to change the instrument and analysis parameters. Changes are
+applied between acquisition calls. The status bar reports SDK errors and the
+settings reflect the instrument's readback.
+
+The GUI loads the Thorlabs Windows driver from
+`C:\Program Files\IVI Foundation\VISA\Win64\Bin\WFS_64.dll`. Install the
+Thorlabs WFS software on any machine where that DLL is missing.
+
+The active app and its Git history are in [wfs_driver](wfs_driver/README.md).
+
+## Test without a sensor
+
+```powershell
 uv run --locked python -m pytest -q wfs_driver/tests
+uv run --locked --directory wfs-master python -m pytest -q test_vi.py
 ```

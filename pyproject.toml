@@ -1,0 +1,23 @@
+[project]
+name = "wavefront-sensor"
+version = "0.3.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "matplotlib",
+    "numpy",
+    "pyopengl",
+    "pyqt5",
+    "pyqtgraph",
+    "pyside6",
+    "pyyaml",
+    "scipy",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+cache-dir = ".uv-cache"
